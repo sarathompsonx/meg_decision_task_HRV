@@ -616,7 +616,11 @@ class reward_feedback_pointing_2025(klibs.Experiment):
 
         smart_sleep(P.feedback_duration)  
 
-
+        print(
+            "SAVING PROBABILITY ORDER:",
+            "-".join(self.probability_block_order),
+            flush=True
+        )
        
         # Gets aggregated in sqlite database
         return {
@@ -624,7 +628,7 @@ class reward_feedback_pointing_2025(klibs.Experiment):
             'block_num': P.block_number,
             'trial_num': P.trial_number,
             'feedback_condition': self.condition,
-            'probability_order': "-".join(self.probability_block_order),
+            'probability_order': str("-".join(self.probability_block_order)),
             'probability_context': (
                 self.probability_context if not P.practicing else "practice"
             ),

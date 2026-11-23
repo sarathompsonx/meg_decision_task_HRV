@@ -21,7 +21,7 @@ from klibs.KLUserInterface import (
 from klibs.KLBoundary import BoundarySet, CircleBoundary, RectangleBoundary
 
 from math import trunc
-from random import randrange, choice
+from random import randrange, choice, shuffle
 
 
 # For Arduino communication
@@ -117,7 +117,22 @@ class reward_feedback_pointing_2025(klibs.Experiment):
 
         self.fixed_condition = PENALTY_VAR
 
-        # Handles communication with arduino (goggles)
+        # Randomize the order of the four penalty probability blocks
+        self.probability_block_order = [
+            "50_50",
+            "50_50",
+            "80_20_low",
+            "80_20_high"
+        ]
+        shuffle(self.probability_block_order)
+
+        print(
+            "PENALTY PROBABILITY BLOCK ORDER:",
+            self.probability_block_order,
+            flush=True
+        )
+
+    # Handles communication with arduino (goggles)
         # self.goggles = serial.Serial(port=COM6, baudrate=BAUD) #commented out for this 
         self.goggles = DummyGoggles()
 
@@ -230,16 +245,13 @@ class reward_feedback_pointing_2025(klibs.Experiment):
                 "you may take a break between blocks whenever you need."
             ),
             PENALTY_VAR: (
-                "In this block, the penalty amount can change from trial to trial,\n"
-                "but the reward amount stays the same.\n\n"
-                "Each trial, you will see two overlapping circles:\n"
-                "GREEN = reward\n"
-                "RED = penalty\n\n"
-                "The green circle is always worth +100 points.\n"
-                "The red circle will be worth either -100 or -600 points.\n\n"
+                "On each trial, you will see two overlapping circles:\n"
+                "GREEN = reward (+100)\n"
+                "RED = penalty (-100 or -600) \n\n"
+                "The overlapping region is worth the sum of the reward and penalty circles.\n\n"
                 "After each trial, you will see your trial payout\n"
                 "and your total points so far.\n\n"
-                "You may take a break between blocks."
+                "Your goal is to earn as many points as possible.\n"
             ),
             BOTH_VAR: (
                 "In this block, BOTH the REWARD and the PENALTY amounts can change from trial to trial.\n\n"
@@ -264,6 +276,41 @@ class reward_feedback_pointing_2025(klibs.Experiment):
         else:
             self.condition = self.conditions.pop(0)
 
+            # Track the current testing block
+            if not hasattr(self, "probability_block_number"):
+                self.probability_block_number = 0
+
+            self.probability_block_number += 1
+
+            # Get this block's randomized probability condition
+            block_type = self.probability_block_order[
+                self.probability_block_number - 1
+                ]
+
+            if block_type == "50_50":
+                self.probability_context = "50_50"
+                self.dominant_value = "none"
+                n_low = 15
+                n_high = 15
+
+            elif block_type == "80_20_low":
+                self.probability_context = "80_20"
+                self.dominant_value = -100
+                n_low = 24
+                n_high = 6
+
+            else:
+                self.probability_context = "80_20"
+                self.dominant_value = -600
+                n_low = 6
+                n_high = 24
+
+            # Create and randomize this block's penalty values
+            self.penalty_schedule = (
+                    [-100] * n_low + [-600] * n_high
+            )
+            shuffle(self.penalty_schedule)
+
         # for storing block earnings
         self.bank = 0
 
@@ -272,28 +319,73 @@ class reward_feedback_pointing_2025(klibs.Experiment):
         if not P.practicing:
             instrux += self.instructions[self.condition]
 
-        instrux += (
-            '\n\nPress spacebar to begin the next block of trials.\n'
-            'Start each trial by touching and holding your finger within the blue semicircle.'
-        )
+            # SCREEN 1: General task instructions
+            instrux = '(PRACTICE BLOCK)\n' if P.practicing else '(TESTING BLOCK)\n'
 
- # Present instructions
-        fill()
+            if not P.practicing:
+                instrux += self.instructions[self.condition]
 
-        msg = message(
-            text=instrux,
-            location=P.screen_c,
-            blit_txt=False
-        )
+            instrux += "\n\nPress SPACE to continue."
 
-        flip()
-        # Wait for spacebar press to start running trials
-        while True:
-            # Monitor for any commands to quit, etc
-            q = pump(True)
-            _ = ui_request(queue=q)
-            if key_pressed(SPACE):
-                break
+            fill()
+            message(
+                text=instrux,
+                location=(P.screen_x * 0.55, P.screen_y * 0.50),
+                blit_txt=True
+            )
+            flip()
+
+            while True:
+                q = pump(True)
+                _ = ui_request(queue=q)
+                if key_pressed(SPACE, queue=q):
+                    break
+
+            # SCREEN 2: Block-specific penalty probabilities
+            if not P.practicing:
+
+                if self.probability_context == "50_50":
+                    probability_text = (
+                        "PENALTY PROBABILITIES\n\n"
+                        "In this block, the two penalty values are equally likely.\n\n"
+                        "-100 points: 50% of trials\n"
+                        "-600 points: 50% of trials"
+                    )
+
+                elif self.dominant_value == -100:
+                    probability_text = (
+                        "PENALTY PROBABILITIES\n\n"
+                        "In this block, the penalty values have different probabilities.\n\n"
+                        "-100 points: 80% of trials\n"
+                        "-600 points: 20% of trials"
+                    )
+
+                else:
+                    probability_text = (
+                        "PENALTY PROBABILITIES\n\n"
+                        "In this block, the penalty values have different probabilities.\n\n"
+                        "-100 points: 20% of trials\n"
+                        "-600 points: 80% of trials"
+                    )
+
+                probability_text += (
+                    "\n\nUse these probabilities to help maximize your points."
+                    "\n\nPress SPACE to begin the block."
+                )
+
+                fill()
+                message(
+                    text=probability_text,
+                    location=(P.screen_x * 0.55, P.screen_y * 0.50),
+                    blit_txt=True
+                )
+                flip()
+
+                while True:
+                    q = pump(True)
+                    _ = ui_request(queue=q)
+                    if key_pressed(SPACE, queue=q):
+                        break
 
     # First function called immediately prior to each trial
     def trial_prep(self):
@@ -312,10 +404,29 @@ class reward_feedback_pointing_2025(klibs.Experiment):
                 self.reward_amount = choice([100, 600])
                 self.penalty_amount = -100
 
+
             elif self.condition == PENALTY_VAR:
-                # Penalty varies: -100 or -600, reward fixed at +100
+
+                # Select the penalty from this block's randomized schedule
+
                 self.reward_amount = 100
-                self.penalty_amount = choice([-100, -600])
+
+                self.penalty_amount = self.penalty_schedule.pop()
+
+                # Record whether this penalty is common or rare
+
+                if self.probability_context == "50_50":
+
+                    self.value_frequency = "equal"
+
+                elif self.penalty_amount == self.dominant_value:
+
+                    self.value_frequency = "common"
+
+                else:
+
+                    self.value_frequency = "rare"
+
 
             elif self.condition == BOTH_VAR:
                 # Both reward and penalty vary
@@ -400,9 +511,11 @@ class reward_feedback_pointing_2025(klibs.Experiment):
 
                 smart_sleep(2000)  # type: ignore[attr-defined]
 
-                # NOTE:
-                # TrialException() reshuffles current trial into block trial deck.
-                # This preserves trial counts and randomization.
+                # Return the penalty value to the schedule if this trial restarts
+                if not P.practicing:
+                    self.penalty_schedule.append(self.penalty_amount)
+                    shuffle(self.penalty_schedule)
+
                 raise TrialException('Premptive movement')
 
             rect_visible, circles_visible = False, False
@@ -520,6 +633,16 @@ class reward_feedback_pointing_2025(klibs.Experiment):
             'block_num': P.block_number,
             'trial_num': P.trial_number,
             'feedback_condition': self.condition,
+            'probability_order': "-".join(self.probability_block_order),
+            'probability_context': (
+                self.probability_context if not P.practicing else "practice"
+            ),
+            'dominant_value': (
+                self.dominant_value if not P.practicing else "none"
+            ),
+            'value_frequency': (
+                self.value_frequency if not P.practicing else "practice"
+            ),
             'reward_side': self.reward_side,  # type: ignore[defined]
             'reward_x': self.positions[REWARD][0],
             'reward_y': self.positions[REWARD][1],
