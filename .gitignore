@@ -12,3 +12,6 @@ Ferguson_Lilly_ThesisProposal.pdf
 Screen_Shot.png
 Reward_Feedback_Matlab
 HR_test_data/
+HR_data/
+.venv/
+__pycache__/
