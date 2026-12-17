@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "bleak>=3.1.0",
     "klibs",
     "pyfirmata>=1.1.0",
 ]
